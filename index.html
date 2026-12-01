@@ -1187,7 +1187,7 @@ function renderHome() {
   const history = getHistory();
 
   list.innerHTML = chapters.map(ch => {
-    const isLocked = state.isDemo && ch.num !== 1;
+    const isLocked = state.isDemo && DEMO_CHAPTERS.indexOf(ch.num) < 0;
     const qs = QUESTIONS.filter(q => q.chapter === ch.num);
     const total = qs.length;
     const done = qs.filter(q => history[q.id]).length;
@@ -1217,10 +1217,20 @@ function showDemoLockMsg() {
   showToast('デモ版は第1章の10問のみご利用いただけます');
 }
 
+// デモで出す10問。いまの表示内容をそのまま固定したもの。
+// 以前は「配列の先頭10問」という位置指定だったため、
+// 第1章の問題を増減させるとデモの中身が勝手に変わってしまっていた。
+const DEMO_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const DEMO_CHAPTERS = [1];
+
+function isDemoQuestion(q) {
+  return DEMO_IDS.indexOf(q.id) >= 0;
+}
+
 function startQuiz(mode, count, chapterNum) {
   let pool = [...QUESTIONS];
 
-  if (state.isDemo) pool = pool.slice(0, 10); // デモは1章の10問のみ
+  if (state.isDemo) pool = pool.filter(isDemoQuestion); // デモは第1章の10問のみ
 
   if (mode === 'chapter') {
     pool = pool.filter(q => q.chapter === chapterNum);
