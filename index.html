@@ -800,6 +800,119 @@ const LS_CODE    = 'jinriha_code';
 const LS_STATS   = 'jinriha_stats';   // { total, correct, wrong, weakIds: [] }
 const LS_HISTORY = 'jinriha_history'; // { [qId]: { correct: N, wrong: N } }
 
+// =====================================================
+// 利用者アンケート（星＋一言＋合否連絡の同意）
+// 解答数が FEEDBACK_MIN に達したあと、結果画面で一度だけ出す。
+// 試験日に依存させない（毎年の更新忘れを避けるため）。
+// =====================================================
+const APP_KEY      = 'jinriha';
+const LS_FEEDBACK  = 'jinriha_feedback';
+const LS_CLIENTID  = 'jinriha_clientid';
+const FEEDBACK_URL = 'https://us-central1-shinriha-7910b.cloudfunctions.net/submitFeedback';
+const FEEDBACK_MIN = 100;
+let fbStars = 0;
+
+function fbClientId() {
+  let v = '';
+  try { v = localStorage.getItem(LS_CLIENTID) || ''; } catch (e) { v = ''; }
+  if (!v) {
+    v = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    try { localStorage.setItem(LS_CLIENTID, v); } catch (e) {}
+  }
+  return v;
+}
+
+function maybeAskFeedback() {
+  if (state.isDemo) { return; }
+  try { if (localStorage.getItem(LS_FEEDBACK)) { return; } } catch (e) { return; }
+  const stats = getStats();
+  if ((stats.total || 0) < FEEDBACK_MIN) { return; }
+  setTimeout(fbOpen, 800);
+}
+
+function fbPaintStars() {
+  for (let i = 1; i <= 5; i++) {
+    const el = document.getElementById('fb-star-' + i);
+    if (el) { el.style.color = (i <= fbStars) ? '#f5b50a' : 'var(--border)'; }
+  }
+  const labels = ['星をタップしてください', '期待はずれだった', 'もう少しだった', 'ふつう', '満足している', 'とても満足している'];
+  const lab = document.getElementById('fb-stars-label');
+  if (lab) { lab.textContent = labels[fbStars]; }
+}
+
+function fbSetStars(n) {
+  fbStars = n;
+  fbPaintStars();
+}
+
+function fbToggleConsent() {
+  const on = document.getElementById('fb-consent').checked;
+  document.getElementById('fb-mail-wrap').style.display = on ? 'block' : 'none';
+}
+
+function fbOpen() {
+  fbStars = 0;
+  fbPaintStars();
+  document.getElementById('fb-comment').value = '';
+  document.getElementById('fb-consent').checked = false;
+  document.getElementById('fb-mail-wrap').style.display = 'none';
+  document.getElementById('fb-error').textContent = '';
+  const known = (state.accessCode || '').indexOf('@') > 0 ? state.accessCode : '';
+  document.getElementById('fb-email').value = known;
+  document.getElementById('fb-modal').classList.add('show');
+}
+
+function fbClose() {
+  document.getElementById('fb-modal').classList.remove('show');
+  try { localStorage.setItem(LS_FEEDBACK, 'closed'); } catch (e) {}
+}
+
+function fbOverlayClick(e) {
+  if (e.target === document.getElementById('fb-modal')) { fbClose(); }
+}
+
+async function fbSubmit() {
+  const err = document.getElementById('fb-error');
+  if (fbStars < 1) { err.textContent = '星を選んでください'; return; }
+
+  const consent = document.getElementById('fb-consent').checked;
+  const email = document.getElementById('fb-email').value.trim().toLowerCase();
+  if (consent && email.indexOf('@') < 1) {
+    err.textContent = 'メールアドレスをご確認ください';
+    return;
+  }
+
+  const btn = document.getElementById('fb-send');
+  btn.disabled = true;
+  btn.textContent = '送信中…';
+  err.textContent = '';
+
+  try {
+    const res = await fetch(FEEDBACK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        app: APP_KEY,
+        stars: fbStars,
+        comment: document.getElementById('fb-comment').value,
+        mailConsent: consent,
+        email: consent ? email : '',
+        clientId: fbClientId()
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) { throw new Error(data.reason || 'failed'); }
+    try { localStorage.setItem(LS_FEEDBACK, 'done'); } catch (e) {}
+    document.getElementById('fb-modal').classList.remove('show');
+    showToast('ありがとうございました');
+  } catch (e) {
+    err.textContent = '送信できませんでした。通信環境をご確認ください。';
+  }
+  btn.disabled = false;
+  btn.textContent = '送信する';
+}
+
+
 function getStats() {
   return JSON.parse(localStorage.getItem(LS_STATS) || '{"total":0,"correct":0,"wrong":0,"weakIds":[]}');
 }
@@ -1390,6 +1503,7 @@ function showResult() {
   }
 
   showScreen('result');
+  maybeAskFeedback();
 }
 
 // =====================================================
@@ -1487,6 +1601,48 @@ init();
     <div class="modal-buttons">
       <button class="btn btn-primary" id="agree-btn" disabled onclick="proceedToStripe()" style="opacity:0.4">同意して申し込む</button>
       <button class="btn" style="background:var(--surface);border:1.5px solid var(--border);color:var(--text2)" onclick="closeModal()">キャンセル</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== 利用者アンケート ===================== -->
+<div class="modal-overlay" id="fb-modal" onclick="fbOverlayClick(event)">
+  <div class="modal-sheet">
+    <div class="modal-handle"></div>
+    <div class="modal-title">使ってみていかがですか？</div>
+    <div style="font-size:12px;color:var(--text2);line-height:1.6;margin-bottom:14px;text-align:center">
+      今後の改善に使わせていただきます。お願いするのはこの1回だけです。
+    </div>
+
+    <div style="display:flex;justify-content:center;gap:4px;margin:4px 0 2px">
+      <button type="button" id="fb-star-1" onclick="fbSetStars(1)" style="background:none;border:none;font-size:34px;line-height:1;cursor:pointer;padding:0 2px">★</button>
+      <button type="button" id="fb-star-2" onclick="fbSetStars(2)" style="background:none;border:none;font-size:34px;line-height:1;cursor:pointer;padding:0 2px">★</button>
+      <button type="button" id="fb-star-3" onclick="fbSetStars(3)" style="background:none;border:none;font-size:34px;line-height:1;cursor:pointer;padding:0 2px">★</button>
+      <button type="button" id="fb-star-4" onclick="fbSetStars(4)" style="background:none;border:none;font-size:34px;line-height:1;cursor:pointer;padding:0 2px">★</button>
+      <button type="button" id="fb-star-5" onclick="fbSetStars(5)" style="background:none;border:none;font-size:34px;line-height:1;cursor:pointer;padding:0 2px">★</button>
+    </div>
+    <div id="fb-stars-label" style="text-align:center;font-size:12px;color:var(--text2);min-height:18px;margin-bottom:12px">星をタップしてください</div>
+
+    <textarea id="fb-comment" rows="3" placeholder="良かった点・困った点があればお聞かせください（任意）" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1.5px solid var(--border);background:var(--bg);color:var(--text);font-size:14px;font-family:inherit;resize:vertical"></textarea>
+
+    <div class="agree-row">
+      <input type="checkbox" id="fb-consent" onchange="fbToggleConsent()">
+      <label for="fb-consent">試験が終わったころに、合否をメールでお伺いしてもよろしいですか（任意）</label>
+    </div>
+
+    <div id="fb-mail-wrap" style="display:none">
+      <input type="email" id="fb-email" placeholder="メールアドレス" autocomplete="email" style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1.5px solid var(--border);background:var(--bg);color:var(--text);font-size:14px;font-family:inherit">
+      <div style="font-size:11px;color:var(--text2);line-height:1.6;margin:8px 2px 0">
+        いただいたメールアドレスは、試験の合否をお伺いするご連絡にのみ使用します。<br>
+        他の目的には使用せず、第三者に提供することもありません。
+      </div>
+    </div>
+
+    <div id="fb-error" style="color:#e05a5a;font-size:12px;text-align:center;min-height:16px;margin:10px 0 6px"></div>
+
+    <div class="modal-buttons">
+      <button class="btn btn-primary" id="fb-send" onclick="fbSubmit()">送信する</button>
+      <button class="btn" style="background:var(--surface);border:1.5px solid var(--border);color:var(--text2)" onclick="fbClose()">閉じる</button>
     </div>
   </div>
 </div>
