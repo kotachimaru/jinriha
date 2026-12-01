@@ -688,6 +688,7 @@ html, body {
       <div class="home-quiz-grid">
         <button class="btn btn-primary" onclick="startQuiz('all', 20)">ランダム20問に挑戦</button>
         <button class="btn btn-outline" onclick="startQuiz('weak', 20)">弱点問題を復習</button>
+        <button class="btn btn-outline" id="home-unseen-btn" style="grid-column:1/-1" onclick="startQuiz('unseen', 20)">まだ解いていない問題</button>
       </div>
     </div>
 
@@ -1031,6 +1032,22 @@ function logout() {
 // ホーム画面
 // =====================================================
 function renderHome() {
+  // 「まだ解いていない問題」の残り数をボタンに出す
+  const unseenBtn = document.getElementById('home-unseen-btn');
+  if (unseenBtn) {
+    const unseenHistory = getHistory();
+    let unseenPool = [...QUESTIONS];
+    if (state.isDemo) {
+      unseenPool = (typeof isDemoQuestion === 'function')
+        ? unseenPool.filter(isDemoQuestion)
+        : unseenPool.slice(0, 10);
+    }
+    const unseenLeft = unseenPool.filter(function (q) { return !unseenHistory[q.id]; }).length;
+    unseenBtn.textContent = unseenLeft > 0
+      ? 'まだ解いていない問題（残り' + unseenLeft + '問）'
+      : 'まだ解いていない問題（なし）';
+  }
+
   const stats = getStats();
   const total = stats.total || 0;
   const correct = stats.correct || 0;
@@ -1102,6 +1119,14 @@ function startQuiz(mode, count, chapterNum) {
       return;
     }
     pool = pool.filter(q => weakIds.includes(q.id));
+  } else if (mode === 'unseen') {
+    // まだ一度も解答していない問題だけを出す
+    const history = getHistory();
+    pool = pool.filter(function (q) { return !history[q.id]; });
+    if (pool.length === 0) {
+      showToast('未解答の問題はありません');
+      return;
+    }
   }
 
   // シャッフル
