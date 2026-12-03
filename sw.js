@@ -8,7 +8,9 @@
 // どれか1本を開くと他のアプリのキャッシュまで巻き添えで消えていた。
 // そのため名前をアプリごとに分け、削除も自分の分だけに限定している。
 const CACHE_PREFIX = 'jinriha-';
-const CACHE_NAME = CACHE_PREFIX + 'v1';
+// 2026-12-04 問題データを389問へ全面差し替えしたので世代を上げる。
+// （オフライン時のフォールバックに古い questions.js が残るのを避けるため）
+const CACHE_NAME = CACHE_PREFIX + 'v2';
 
 self.addEventListener('install', function (e) {
   self.skipWaiting();

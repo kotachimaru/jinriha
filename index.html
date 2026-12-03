@@ -18,6 +18,7 @@
 <title>腎リハ指導士 問題集</title>
 <link rel="manifest" href="manifest.json">
 <script src="questions.js"></script>
+<script src="mock_exam.js"></script>
 
 <!-- Firebase SDK -->
 <script type="module">
@@ -689,6 +690,7 @@ html, body {
         <button class="btn btn-primary" onclick="startQuiz('all', 20)">ランダム20問に挑戦</button>
         <button class="btn btn-outline" onclick="startQuiz('weak', 20)">弱点問題を復習</button>
         <button class="btn btn-outline" id="home-unseen-btn" style="grid-column:1/-1" onclick="startQuiz('unseen', 20)">まだ解いていない問題</button>
+        <button class="btn btn-primary" style="grid-column:1/-1" onclick="startQuiz('mock', 50)">📝 模擬試験 50問（本試験と同じ構成）</button>
       </div>
     </div>
 
@@ -768,7 +770,7 @@ html, body {
     <div class="weak-section" id="weak-section"></div>
 
     <div class="result-btns">
-      <button class="btn btn-primary" onclick="startQuiz('all', 20)">もう一度ランダム20問</button>
+      <button class="btn btn-primary" id="result-retry-btn" onclick="startQuiz('all', 20)">もう一度ランダム20問</button>
       <button class="btn btn-outline" onclick="goHome()">ホームに戻る</button>
     </div>
   </div>
@@ -797,8 +799,13 @@ let state = {
 
 // LocalStorageキー
 const LS_CODE    = 'jinriha_code';
-const LS_STATS   = 'jinriha_stats';   // { total, correct, wrong, weakIds: [] }
-const LS_HISTORY = 'jinriha_history'; // { [qId]: { correct: N, wrong: N } }
+// 学習履歴と成績は問題id をキーにしている。
+// 2026-12-04 にガイドライン改訂第2版対応の389問へ全面差し替えしたため、
+// 同じid が別の問題を指すようになった。古い履歴をそのまま使うと
+// 「正答率」や「弱点リスト」が別の問題に紐づいてしまうのでキーを v2 に分けた。
+// 履歴を引き継ぎたい場合は下2行の '_v2' を外せば元に戻る。
+const LS_STATS   = 'jinriha_stats_v2';   // { total, correct, wrong, weakIds: [] }
+const LS_HISTORY = 'jinriha_history_v2'; // { [qId]: { correct: N, wrong: N } }
 
 // =====================================================
 // 利用者アンケート（星＋一言＋合否連絡の同意）
@@ -1172,16 +1179,20 @@ function renderHome() {
   document.getElementById('stat-weak').textContent = weakCount;
 
   // 章別リスト
+  // 腎臓リハビリテーション指導士 出題基準ver.1 の10大項目に合わせた章構成。
+  // 以前の「9章 模擬試験（100問）」はデータから分離し、
+  // mock_exam.js が全389問から50問を抽出する方式に変えた。
   const chapters = [
-    { num: 1, name: '腎臓リハビリテーション概論',  icon: '🫘' },
-    { num: 2, name: 'CKD病態生理・腎機能評価',     icon: '🔬' },
-    { num: 3, name: '運動療法・身体機能評価',       icon: '🏃' },
-    { num: 4, name: '透析患者の管理と運動療法',     icon: '💧' },
-    { num: 5, name: '腎移植後のリハビリテーション', icon: '🌱' },
-    { num: 6, name: '栄養・食事療法・薬物療法',     icon: '🥗' },
-    { num: 7, name: '合併症管理',                   icon: '⚕️' },
-    { num: 8, name: 'チーム医療・倫理・指導法',     icon: '👥' },
-    { num: 9, name: '模擬試験',                     icon: '📝' },
+    { num: 1,  name: '腎臓リハビリテーション総論',           icon: '🫘' },
+    { num: 2,  name: 'CKDの病態生理・治療',                 icon: '🔬' },
+    { num: 3,  name: 'CKDの定義・診断・重症度分類',          icon: '📋' },
+    { num: 4,  name: '腎代替療法',                           icon: '💧' },
+    { num: 5,  name: '運動療法',                             icon: '🏃' },
+    { num: 6,  name: '食事療法',                             icon: '🥗' },
+    { num: 7,  name: '薬物療法',                             icon: '💊' },
+    { num: 8,  name: '看護ケア・患者教育・日常生活支援',     icon: '🩺' },
+    { num: 9,  name: '認知・精神・心理的サポート',           icon: '🧠' },
+    { num: 10, name: '運営・管理',                           icon: '🏥' },
   ];
   const list = document.getElementById('chapter-list');
   const history = getHistory();
@@ -1231,6 +1242,35 @@ function startQuiz(mode, count, chapterNum) {
   let pool = [...QUESTIONS];
 
   if (state.isDemo) pool = pool.filter(isDemoQuestion); // デモは第1章の10問のみ
+
+  if (mode === 'mock') {
+    // 模擬試験50問。出題基準の小項目数に比例した章別配分で全389問から抽出する。
+    // 選択肢の並べ替えはこのアプリ側（ensureOptionOrder）がやるので false にしている。
+    if (state.isDemo) { showDemoLockMsg(); return; }
+    if (typeof buildMockExam !== 'function') {
+      showToast('模擬試験を読み込めませんでした');
+      return;
+    }
+    var exam;
+    try {
+      exam = buildMockExam({ shuffleOptions: false });
+    } catch (err) {
+      showToast('模擬試験を作成できませんでした');
+      return;
+    }
+    state.quiz = {
+      questions: exam,
+      current: 0,
+      correct: 0,
+      wrong: 0,
+      answered: false,
+      wrongIds: [],
+      isMock: true,
+    };
+    showScreen('quiz');
+    renderQuestion();
+    return;
+  }
 
   if (mode === 'chapter') {
     pool = pool.filter(q => q.chapter === chapterNum);
@@ -1483,6 +1523,18 @@ function showResult() {
   document.getElementById('result-pct').textContent = pct + '%';
   document.getElementById('res-correct').textContent = correct;
   document.getElementById('res-wrong').textContent = q.wrong;
+
+  // 模擬試験のあとは「もう一度ランダム20問」ではなく模擬試験をやり直せるようにする
+  var retryBtn = document.getElementById('result-retry-btn');
+  if (retryBtn) {
+    if (q.isMock) {
+      retryBtn.textContent = 'もう一度 模擬試験50問';
+      retryBtn.setAttribute('onclick', "startQuiz('mock', 50)");
+    } else {
+      retryBtn.textContent = 'もう一度ランダム20問';
+      retryBtn.setAttribute('onclick', "startQuiz('all', 20)");
+    }
+  }
 
   // メッセージ
   let msg = '', sub = '';
