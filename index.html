@@ -1136,6 +1136,7 @@ function loginSuccess(code, isDemo) {
   localStorage.setItem(LS_CODE, code);
   renderHome();
   showScreen('home');
+  maybeShowUpdateNotice();
 }
 
 function logout() {
@@ -1580,6 +1581,39 @@ function goHome() {
 // ユーティリティ
 // =====================================================
 let toastTimer;
+// 2026-12-04 ガイドライン改訂第2版対応の389問へ全面差し替えしたとき、
+// 履歴のキーを v2 に分けたので既存ユーザーの成績表示が全部ゼロになる。
+// 「バグった」と思われないように、1回だけ理由を説明する。
+// 旧キー jinriha_stats が残っている人＝旧版を使っていた既存ユーザーだけに出す。
+// 新規購入者には出ない。
+const LS_UPDATE_NOTICE = 'jinriha_notice_20261204';
+
+function maybeShowUpdateNotice() {
+  var hadOldData = false;
+  var alreadyShown = true;
+  try {
+    hadOldData = localStorage.getItem('jinriha_stats') !== null
+              || localStorage.getItem('jinriha_history') !== null;
+    alreadyShown = localStorage.getItem(LS_UPDATE_NOTICE) !== null;
+  } catch (e) {
+    // プライベートモード等で localStorage が読めない場合は何も出さない
+    return;
+  }
+  if (!hadOldData || alreadyShown) return;
+  document.getElementById('update-modal').classList.add('show');
+}
+
+function updateNoticeClose() {
+  document.getElementById('update-modal').classList.remove('show');
+  try {
+    localStorage.setItem(LS_UPDATE_NOTICE, '1');
+  } catch (e) {}
+}
+
+function updateNoticeOverlayClick(e) {
+  if (e.target === document.getElementById('update-modal')) { updateNoticeClose(); }
+}
+
 function showToast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
@@ -1705,6 +1739,22 @@ init();
     <div class="modal-buttons">
       <button class="btn btn-primary" id="fb-send" onclick="fbSubmit()">送信する</button>
       <button class="btn" style="background:var(--surface);border:1.5px solid var(--border);color:var(--text2)" onclick="fbClose()">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<!-- 389問への差し替えのお知らせ。旧版を使っていた人に1回だけ出す -->
+<div class="modal-overlay" id="update-modal" onclick="updateNoticeOverlayClick(event)">
+  <div class="modal-sheet">
+    <div class="modal-handle"></div>
+    <div class="modal-title">問題集を更新しました</div>
+    <div style="font-size:13px;color:var(--text2);line-height:1.8;margin-bottom:18px;">
+      2026年4月に発売されたガイドライン改訂第2版に合わせて、全問を作り直しました。370問から389問に増え、章立ても出題基準ver.1の10項目に合わせています。模擬試験も本試験と同じ構成の50問に変えました。<br><br>
+      章の構成が変わって、同じ番号の問題が別の内容になっています。そのため、これまでの正答率と弱点リストはリセットしてあります。お手数ですが解き直してください。<br><br>
+      追加費用はかかりません。アクセスコードもそのまま使えます。
+    </div>
+    <div class="modal-buttons">
+      <button class="btn btn-primary" onclick="updateNoticeClose()">わかりました</button>
     </div>
   </div>
 </div>
